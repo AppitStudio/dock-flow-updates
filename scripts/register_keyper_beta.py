@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -97,6 +98,27 @@ def load_event(environ: dict[str, str]) -> dict:
     return {"repository": {"full_name": repository}, "release": release}
 
 
+# Keyper sits behind Cloudflare and Imunify360 on one Cloudways server. A short
+# outage (2026-11-23: about 13 minutes of HTTP 502) must not fail a release, so
+# transient errors are retried with backoff for about 16 minutes before giving up.
+RETRYABLE_HTTP_CODES = frozenset({403, 408, 425, 429, 500, 502, 503, 504})
+MAX_ATTEMPTS = max(1, int(os.environ.get("KEYPER_RETRY_ATTEMPTS", "12")))
+
+
+def retry_delay(attempt: int) -> int:
+    return min(10 * 2 ** attempt, 120)
+
+
+def log_retry(label: str, reason: str, attempt: int) -> None:
+    delay = retry_delay(attempt)
+    print(
+        f"Keyper {reason} for {label}; retrying in {delay}s ({attempt + 1}/{MAX_ATTEMPTS})",
+        file=sys.stderr,
+        flush=True,
+    )
+    time.sleep(delay)
+
+
 def register(endpoint: str, token: str, payload: dict[str, object]) -> int:
     request = urllib.request.Request(
         endpoint,
@@ -109,12 +131,23 @@ def register(endpoint: str, token: str, payload: dict[str, object]) -> int:
             "User-Agent": USER_AGENT,
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.status
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"Keyper rejected beta with HTTP {error.code}: {body}") from error
+    label = f"beta {payload.get('version')}"
+    for attempt in range(MAX_ATTEMPTS):
+        last_attempt = attempt == MAX_ATTEMPTS - 1
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            body = error.read().decode("utf-8", errors="replace")[:500]
+            if last_attempt or error.code not in RETRYABLE_HTTP_CODES:
+                raise RuntimeError(f"Keyper rejected beta with HTTP {error.code}: {body}") from error
+            reason = f"HTTP {error.code}"
+        except (urllib.error.URLError, TimeoutError) as error:
+            if last_attempt:
+                raise RuntimeError(f"Keyper unreachable for {label}: {error}") from error
+            reason = f"unreachable ({error})"
+        log_retry(label, reason, attempt)
+    raise RuntimeError(f"Keyper registration failed for {label}")
 
 
 def main() -> int:
