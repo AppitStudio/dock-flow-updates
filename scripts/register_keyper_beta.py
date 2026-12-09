@@ -26,7 +26,7 @@ DEFAULT_GITHUB_API = "https://api.github.com"
 REPOSITORY = "AppitStudio/dock-flow-updates"
 BETA_TAG = "beta"
 DMG_ASSET = "DockFlow.dmg"
-VERSION_RE = re.compile(r"B(1\.\d+)")
+VERSION_RE = re.compile(r"B([1-9]\d*\.\d+)")
 USER_AGENT = "appit-updates-release-sync/1"
 
 
