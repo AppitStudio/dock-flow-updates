@@ -55,6 +55,11 @@ class BetaRegistrationTest(unittest.TestCase):
         payload["release"]["name"] = "B2.00"
         self.assertEqual(beta_payload(payload)["version"], "2.00")
 
+    def test_three_part_version_registers(self):
+        payload = event()
+        payload["release"]["name"] = "B2.0.0"
+        self.assertEqual(beta_payload(payload)["version"], "2.0.0")
+
     def test_rejects_wrong_repository(self):
         payload = event()
         payload["repository"]["full_name"] = "AppitStudio/extra-bar-updates"
@@ -67,7 +72,8 @@ class BetaRegistrationTest(unittest.TestCase):
             {"tag_name": "prod"},
             {"tag_name": "v1.88"},
             {"name": "B1.88;echo unsafe"},
-            {"name": "B1.88.1"},
+            {"name": "B1.88.1.2"},
+            {"name": "B2.0."},
             {"name": "B0.99"},
             {"name": "B02.00"},
             {"name": "B2"},
